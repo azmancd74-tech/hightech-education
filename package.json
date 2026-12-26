@@ -1,0 +1,11 @@
+{
+  "name": "hightech-education",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Prototaip platform pembelajaran digital untuk guru & pelajar — buku teks beranimasi.",
+  "scripts": {
+    "start": "node serve.mjs",
+    "preview": "node serve.mjs"
+  }
+}
