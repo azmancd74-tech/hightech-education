@@ -5,6 +5,8 @@
 > **Status:** Prototaip percubaan · Disember 2026
 > Repo ini mengandungi aplikasi web statik yang boleh dijalankan pada tablet, PC dan laptop.
 
+**Demo langsung:** [hightechdigital.my/hightech-education](https://hightechdigital.my/hightech-education/)
+
 ---
 
 ## Tangkapan skrin
