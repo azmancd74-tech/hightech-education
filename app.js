@@ -1,12 +1,30 @@
 /* =========================================================
    HIGHTECH EDUCATION — aplikasi utama
+   Fasa 1: log masuk Supabase, peranan, kod jemputan, awan
    ========================================================= */
 import { BOOKS } from './books.js';
-import { initReader, openBook } from './reader.js';
+import { initReader, openBook, closeReader, isReaderOpen } from './reader.js';
+import { IDLE_LOGOUT_MINUTES } from './supabase-config.js';
+import {
+  cloudConfigured,
+  cloudLibraryMissing,
+  getClient,
+  fetchProfile,
+  fetchCloudBooks,
+  createBookSignedUrl,
+  uploadBookToCloud,
+  deleteBookFromCloud,
+} from './cloud.js';
 
 /* ---------- rujukan DOM ---------- */
 const filterTabs = document.getElementById('filterTabs');
 const booksGrid = document.getElementById('booksGrid');
+const libraryToolbar = document.getElementById('libraryToolbar');
+const libraryGate = document.getElementById('libraryGate');
+const libraryGateTitle = document.getElementById('libraryGateTitle');
+const libraryGateText = document.getElementById('libraryGateText');
+const libraryGateLogin = document.getElementById('libraryGateLogin');
+const libraryGateNote = libraryGate?.querySelector('.library-gate-note') || null;
 const emptyState = document.getElementById('emptyState');
 const bookSearch = document.getElementById('bookSearch');
 const clearSearchBtn = document.getElementById('clearSearchBtn');
@@ -25,17 +43,54 @@ const fileSizeEl = document.getElementById('fileSize');
 const removeFileBtn = document.getElementById('removeFile');
 const bookTitleInput = document.getElementById('bookTitleInput');
 const bookSubjectInput = document.getElementById('bookSubjectInput');
+const bookLevelInput = document.getElementById('bookLevelInput');
 const uploadSubmit = document.getElementById('uploadSubmit');
 const uploadHint = document.getElementById('uploadHint');
+const uploadStorageNote = document.getElementById('uploadStorageNote');
+const uploadLocked = document.getElementById('uploadLocked');
+const uploadLockedTitle = document.getElementById('uploadLockedTitle');
+const uploadLockedText = document.getElementById('uploadLockedText');
+const uploadLockedBtn = document.getElementById('uploadLockedBtn');
+
+const authBtn = document.getElementById('authBtn');
+const authBtnLabel = document.getElementById('authBtnLabel');
+const authModal = document.getElementById('authModal');
+const authShell = document.getElementById('authShell');
+const authClose = document.getElementById('authClose');
+const authTabs = document.getElementById('authTabs');
+const authTabLogin = document.getElementById('authTabLogin');
+const authTabSignup = document.getElementById('authTabSignup');
+const loginForm = document.getElementById('loginForm');
+const loginEmail = document.getElementById('loginEmail');
+const loginPassword = document.getElementById('loginPassword');
+const loginError = document.getElementById('loginError');
+const loginSubmit = document.getElementById('loginSubmit');
+const signupForm = document.getElementById('signupForm');
+const signupName = document.getElementById('signupName');
+const signupEmail = document.getElementById('signupEmail');
+const signupPassword = document.getElementById('signupPassword');
+const signupPassword2 = document.getElementById('signupPassword2');
+const signupInvite = document.getElementById('signupInvite');
+const signupError = document.getElementById('signupError');
+const signupNotice = document.getElementById('signupNotice');
+const signupSubmit = document.getElementById('signupSubmit');
+const authAccount = document.getElementById('authAccount');
+const authAvatar = document.getElementById('authAvatar');
+const authAccountName = document.getElementById('authAccountName');
+const authAccountEmail = document.getElementById('authAccountEmail');
+const authAccountRole = document.getElementById('authAccountRole');
+const logoutBtn = document.getElementById('logoutBtn');
 
 /* ---------- pemalar ---------- */
+const cloudOn = cloudConfigured;
 const FILTERS = [
   { key: 'all', label: 'Semua Buku' },
   { key: 'rasmi', label: 'Buku Teks Rasmi' },
   { key: 'tambahan', label: 'Buku Tambahan' },
-  { key: 'upload', label: 'Muat Naik Saya' },
+  { key: 'upload', label: 'Muat Naik Saya', cloudLabel: 'Buku Muat Naik' },
 ];
-const MAX_PDF_BYTES = 150 * 1024 * 1024;
+const LOCAL_MAX_PDF_BYTES = 150 * 1024 * 1024;
+const CLOUD_MAX_PDF_BYTES = 50 * 1024 * 1024;
 const DB_NAME = 'hte-education';
 const DB_VERSION = 1;
 
@@ -45,11 +100,25 @@ const state = {
   query: '',
   uploads: [],
   library: [],
+  cloudBooks: [],
+  session: null,
+  profile: null,
 };
 
 let dbPromise = null;
 let pickedFile = null;
 let toastTimer = null;
+
+let authModalOpen = false;
+let authView = 'login';
+let authHideTimer = null;
+let authReturnFocus = null;
+let authSyncToken = 0;
+let authStateSeen = false;
+let profileLoadedFor = null;
+let cloudInitFailed = false;
+let lastActivity = Date.now();
+let idleSetup = false;
 
 /* ---------- utiliti ---------- */
 function escapeHtml(value = '') {
@@ -75,6 +144,19 @@ function showToast(message, tone = '') {
   toastEl.className = `toast show${tone ? ` ${tone}` : ''}`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 3600);
+}
+
+function roleLabel(role) {
+  return role === 'guru' ? 'Guru' : 'Pelajar';
+}
+
+function maxUploadBytes() {
+  return cloudOn ? CLOUD_MAX_PDF_BYTES : LOCAL_MAX_PDF_BYTES;
+}
+
+function canUploadBook() {
+  if (!cloudOn) return true;
+  return !cloudInitFailed && Boolean(state.session && state.profile && state.profile.role === 'guru');
 }
 
 /* ---------- tema ---------- */
@@ -159,7 +241,7 @@ function initReveal() {
   items.forEach((item) => observer.observe(item));
 }
 
-/* ---------- IndexedDB ---------- */
+/* ---------- IndexedDB (mod demo lama) ---------- */
 function openDb() {
   if (!('indexedDB' in window)) return Promise.reject(new Error('IndexedDB tidak disokong.'));
   if (!dbPromise) {
@@ -225,10 +307,396 @@ async function idbDeleteUpload(id) {
   });
 }
 
-/* ---------- perpustakaan ---------- */
+/* =========================================================
+   AKAUN / LOG MASUK
+   ========================================================= */
+function setAuthMessage(el, message) {
+  if (!el) return;
+  el.textContent = message || '';
+  el.hidden = !message;
+}
+
+function clearAuthMessages() {
+  setAuthMessage(loginError, '');
+  setAuthMessage(signupError, '');
+  setAuthMessage(signupNotice, '');
+}
+
+function friendlyAuthError(error) {
+  const message = String(error?.message || error || '').toLowerCase();
+  if (message.includes('invalid login credentials')) return 'E-mel atau kata laluan salah.';
+  if (message.includes('email not confirmed')) return 'Sila sahkan e-mel anda dahulu. Semak peti mel anda.';
+  if (message.includes('user already registered')) return 'E-mel ini sudah didaftarkan. Sila log masuk.';
+  if (message.includes('password should be at least')) return 'Kata laluan terlalu pendek. Minimum 6 aksara.';
+  if (message.includes('database error')) return 'Pendaftaran gagal: kod jemputan tidak sah atau sudah digunakan.';
+  if (message.includes('signups not allowed')) return 'Pendaftaran akaun ditutup oleh pentadbir projek.';
+  if (message.includes('rate limit')) return 'Terlalu banyak percubaan. Cuba sebentar lagi.';
+  if (message.includes('invalid email') || message.includes('unable to validate email')) return 'Alamat e-mel tidak sah.';
+  if (message.includes('fetch') || message.includes('network')) return 'Tiada sambungan Internet. Cuba lagi.';
+  return error?.message ? String(error.message) : 'Ralat berlaku. Cuba lagi.';
+}
+
+function initials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return `${parts[0][0] || ''}${parts[1]?.[0] || ''}`.toUpperCase();
+}
+
+function renderAuthModalContent() {
+  if (!authModalOpen) return;
+  const signedIn = Boolean(state.session);
+
+  authTabs.hidden = signedIn;
+  authAccount.hidden = !signedIn;
+  loginForm.hidden = signedIn || authView !== 'login';
+  signupForm.hidden = signedIn || authView !== 'signup';
+
+  const loginActive = !signedIn && authView === 'login';
+  const signupActive = !signedIn && authView === 'signup';
+  authTabLogin.classList.toggle('is-active', loginActive);
+  authTabLogin.setAttribute('aria-selected', String(loginActive));
+  authTabSignup.classList.toggle('is-active', signupActive);
+  authTabSignup.setAttribute('aria-selected', String(signupActive));
+
+  if (signedIn) {
+    const user = state.session.user;
+    const name = state.profile?.full_name || user.email || 'Akaun';
+    authAccountName.textContent = name;
+    authAccountEmail.textContent = user.email || '';
+    authAvatar.textContent = initials(name);
+    const role = state.profile?.role;
+    authAccountRole.textContent = role ? roleLabel(role) : 'Akaun';
+    authAccountRole.classList.toggle('role-guru', role === 'guru');
+  }
+}
+
+function openAuthModal(view = null) {
+  if (!cloudOn) return;
+  if (cloudInitFailed) {
+    showToast('Perkhidmatan log masuk tidak dapat dimuatkan.', 'error');
+    return;
+  }
+  if (!authModal) return;
+
+  authReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  authView = state.session ? 'account' : view === 'signup' ? 'signup' : 'login';
+  clearAuthMessages();
+
+  if (authHideTimer) {
+    clearTimeout(authHideTimer);
+    authHideTimer = null;
+  }
+
+  authModal.hidden = false;
+  document.body.classList.add('auth-open');
+  authModalOpen = true;
+  requestAnimationFrame(() => authModal.classList.add('open'));
+  renderAuthModalContent();
+
+  const target = state.session ? authClose : authView === 'signup' ? signupName : loginEmail;
+  setTimeout(() => target?.focus({ preventScroll: true }), 80);
+}
+
+function closeAuthModal() {
+  if (!authModal || !authModalOpen) return;
+  authModalOpen = false;
+  authModal.classList.remove('open');
+  document.body.classList.remove('auth-open');
+
+  clearTimeout(authHideTimer);
+  authHideTimer = setTimeout(() => {
+    if (!authModalOpen) authModal.hidden = true;
+  }, 260);
+
+  loginPassword.value = '';
+  signupPassword.value = '';
+  signupPassword2.value = '';
+  clearAuthMessages();
+
+  if (authReturnFocus && document.contains(authReturnFocus)) {
+    try {
+      authReturnFocus.focus({ preventScroll: true });
+    } catch {
+      /* abaikan */
+    }
+  }
+  authReturnFocus = null;
+}
+
+function trapAuthFocus(event) {
+  const focusables = [
+    ...authShell.querySelectorAll('button:not([disabled]), input:not([disabled]), a[href]'),
+  ].filter((el) => el.offsetParent !== null);
+  if (!focusables.length) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function updateAuthUI() {
+  if (!cloudOn || cloudInitFailed) {
+    authBtn.hidden = true;
+    return;
+  }
+  authBtn.hidden = false;
+
+  if (state.session) {
+    const profile = state.profile;
+    const displayName = profile?.full_name || state.session.user?.email?.split('@')[0] || 'Akaun';
+    const shortName = String(displayName).trim().split(/\s+/)[0] || 'Akaun';
+    const role = profile?.role === 'guru' ? 'guru' : 'pelajar';
+    authBtnLabel.textContent = shortName;
+    authBtn.title = profile?.role ? `${displayName} · ${roleLabel(role)}` : displayName;
+    authBtn.setAttribute(
+      'aria-label',
+      profile?.role ? `Akaun ${displayName}, ${roleLabel(role)}` : `Akaun ${displayName}`,
+    );
+    authBtn.classList.add('is-signed-in');
+  } else {
+    authBtnLabel.textContent = 'Log Masuk';
+    authBtn.title = 'Log masuk atau daftar';
+    authBtn.setAttribute('aria-label', 'Log masuk atau daftar akaun');
+    authBtn.classList.remove('is-signed-in');
+  }
+
+  if (authModalOpen) renderAuthModalContent();
+}
+
+async function signOutLocal() {
+  const sb = getClient();
+  if (!sb) return false;
+  try {
+    const { error } = await sb.auth.signOut({ scope: 'local' });
+    if (error) {
+      console.error('Gagal log keluar:', error);
+      showToast('Gagal log keluar. Cuba lagi.', 'error');
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error('Gagal log keluar:', error);
+    showToast('Gagal log keluar. Cuba lagi.', 'error');
+    return false;
+  }
+}
+
+async function submitLogin() {
+  if (!cloudOn || loginSubmit.disabled) return;
+  const sb = getClient();
+  if (!sb) {
+    setAuthMessage(loginError, 'Perkhidmatan log masuk tidak tersedia.');
+    return;
+  }
+
+  const email = loginEmail.value.trim().toLowerCase();
+  const password = loginPassword.value;
+
+  if (!email || !password) {
+    setAuthMessage(loginError, 'Sila isi e-mel dan kata laluan.');
+    return;
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setAuthMessage(loginError, 'Alamat e-mel tidak sah.');
+    return;
+  }
+
+  setAuthMessage(loginError, '');
+  const original = loginSubmit.textContent;
+  loginSubmit.disabled = true;
+  loginSubmit.textContent = 'Log masuk…';
+
+  try {
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    showToast('Log masuk berjaya.', 'success');
+    closeAuthModal();
+  } catch (error) {
+    console.warn('Log masuk gagal:', error?.message || error);
+    setAuthMessage(loginError, friendlyAuthError(error));
+  } finally {
+    loginSubmit.disabled = false;
+    loginSubmit.textContent = original;
+  }
+}
+
+async function submitSignup() {
+  if (!cloudOn || signupSubmit.disabled) return;
+  const sb = getClient();
+  if (!sb) {
+    setAuthMessage(signupError, 'Perkhidmatan log masuk tidak tersedia.');
+    return;
+  }
+
+  const name = signupName.value.trim();
+  const email = signupEmail.value.trim().toLowerCase();
+  const password = signupPassword.value;
+  const password2 = signupPassword2.value;
+  const invite = signupInvite.value.trim().toUpperCase();
+
+  setAuthMessage(signupError, '');
+  setAuthMessage(signupNotice, '');
+
+  if (!name) {
+    setAuthMessage(signupError, 'Sila isi nama penuh.');
+    return;
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setAuthMessage(signupError, 'Alamat e-mel tidak sah.');
+    return;
+  }
+  if (password.length < 6) {
+    setAuthMessage(signupError, 'Kata laluan perlu sekurang-kurangnya 6 aksara.');
+    return;
+  }
+  if (password !== password2) {
+    setAuthMessage(signupError, 'Kata laluan dan pengesahan tidak sepadan.');
+    return;
+  }
+  if (!invite) {
+    setAuthMessage(signupError, 'Sila isi kod jemputan sekolah.');
+    return;
+  }
+
+  const original = signupSubmit.textContent;
+  signupSubmit.disabled = true;
+  signupSubmit.textContent = 'Mendaftar…';
+
+  try {
+    const { data, error } = await sb.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { full_name: name, invite_code: invite },
+        emailRedirectTo: `${window.location.origin}${window.location.pathname}`,
+      },
+    });
+    if (error) throw error;
+
+    if (data?.session) {
+      showToast('Akaun dicipta dan log masuk berjaya.', 'success');
+      signupForm.reset();
+      closeAuthModal();
+    } else {
+      setAuthMessage(
+        signupNotice,
+        'Akaun dicipta. Sila semak e-mel anda untuk pengesahan, kemudian log masuk.',
+      );
+      loginEmail.value = email;
+      signupForm.reset();
+      showToast('Akaun dicipta. Semak e-mel anda untuk pengesahan.', 'success');
+    }
+  } catch (error) {
+    console.warn('Pendaftaran gagal:', error?.message || error);
+    setAuthMessage(signupError, friendlyAuthError(error));
+  } finally {
+    signupSubmit.disabled = false;
+    signupSubmit.textContent = original;
+  }
+}
+
+async function handleLogout() {
+  if (!cloudOn || logoutBtn.disabled) return;
+  const original = logoutBtn.textContent;
+  logoutBtn.disabled = true;
+  logoutBtn.textContent = 'Log keluar…';
+  try {
+    const ok = await signOutLocal();
+    if (ok) closeAuthModal();
+  } finally {
+    logoutBtn.disabled = false;
+    logoutBtn.textContent = original;
+  }
+}
+
+function initAuthUI() {
+  authBtn.addEventListener('click', () => openAuthModal());
+  authClose.addEventListener('click', closeAuthModal);
+  authModal.addEventListener('mousedown', (event) => {
+    if (event.target === authModal) closeAuthModal();
+  });
+
+  authTabs.addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-auth-tab]');
+    if (!tab || state.session) return;
+    authView = tab.dataset.authTab === 'signup' ? 'signup' : 'login';
+    clearAuthMessages();
+    renderAuthModalContent();
+    setTimeout(() => (authView === 'signup' ? signupName : loginEmail)?.focus({ preventScroll: true }), 60);
+  });
+
+  loginForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void submitLogin();
+  });
+  signupForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void submitSignup();
+  });
+  logoutBtn.addEventListener('click', () => {
+    void handleLogout();
+  });
+
+  libraryGateLogin.addEventListener('click', () => openAuthModal('login'));
+  uploadLockedBtn.addEventListener('click', () => openAuthModal(state.session ? 'account' : 'login'));
+
+  document.addEventListener('keydown', (event) => {
+    if (!authModalOpen) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeAuthModal();
+      return;
+    }
+    if (event.key === 'Tab') trapAuthFocus(event);
+  });
+}
+
+function setupIdleLogout() {
+  if (idleSetup) return;
+  idleSetup = true;
+  const minutes = Number(IDLE_LOGOUT_MINUTES) || 0;
+  if (minutes <= 0) return;
+
+  const markActivity = () => {
+    lastActivity = Date.now();
+  };
+
+  ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((type) => {
+    window.addEventListener(type, markActivity, { passive: true });
+  });
+  document.addEventListener('scroll', markActivity, { passive: true, capture: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void checkIdle();
+  });
+  window.setInterval(() => {
+    void checkIdle();
+  }, 30_000);
+}
+
+async function checkIdle() {
+  const minutes = Number(IDLE_LOGOUT_MINUTES) || 0;
+  if (!minutes || !state.session) return;
+  if (Date.now() - lastActivity < minutes * 60_000) return;
+
+  lastActivity = Date.now();
+  const ok = await signOutLocal();
+  if (ok) showToast('Sesi tamat kerana tidak aktif. Sila log masuk semula.');
+}
+
+/* =========================================================
+   PERPUSTAKAAN & BUKU AWAN
+   ========================================================= */
 function matchesFilter(book, filter) {
   if (filter === 'all') return true;
-  if (filter === 'upload') return book.type === 'upload' || book.category === 'upload';
+  if (filter === 'upload') {
+    return book.type === 'upload' || book.type === 'cloud' || book.category === 'upload';
+  }
   return book.category === filter || book.categoryBase === filter;
 }
 
@@ -244,6 +712,7 @@ function matchesQuery(book, query) {
     book.categoryBase,
     book.fileName,
     book.pagesLabel,
+    book.uploaderName,
   ]
     .filter(Boolean)
     .join(' ')
@@ -255,11 +724,41 @@ function matchesQuery(book, query) {
     .every((term) => haystack.includes(term));
 }
 
+function mapCloudBook(row) {
+  if (!row) return null;
+  const category = row.category === 'rasmi' ? 'rasmi' : 'tambahan';
+  const uploader = row.uploader_name || 'Guru';
+  return {
+    id: row.id,
+    title: row.title || 'Tanpa tajuk',
+    subject: row.subject || 'Umum',
+    level: row.level || 'Muat Naik Guru',
+    category,
+    categoryBase: category,
+    badge: category === 'rasmi' ? 'Buku Teks Rasmi' : 'Buku Tambahan',
+    type: 'cloud',
+    desc: `Dimuat naik oleh ${uploader}${row.file_name ? ` · ${row.file_name}` : ''}`,
+    pagesLabel: formatBytes(row.file_size || 0),
+    cover: category === 'rasmi' ? ['#312e81', '#7c3aed'] : ['#0e7490', '#0ea5e9'],
+    glyph: '📄',
+    filePath: row.file_path,
+    fileName: row.file_name || null,
+    fileSize: row.file_size || 0,
+    uploadedBy: row.uploaded_by || null,
+    uploaderName: uploader,
+    createdAt: row.created_at || null,
+    source: null,
+  };
+}
+
 function bookCardHtml(book) {
   const cover = book.cover || ['#6d28d9', '#db2777'];
   const badge = book.badge || '';
-  const typeLabel = book.type === 'interactive' ? 'Animasi' : 'PDF';
-  const isUpload = book.type === 'upload';
+  const isCloud = book.type === 'cloud';
+  const canDelete = cloudOn
+    ? isCloud && state.profile?.role === 'guru'
+    : book.type === 'upload';
+  const typeLabel = book.type === 'interactive' ? 'Animasi' : isCloud ? 'PDF · Awan' : 'PDF';
   const metaHtml = [book.level, book.pagesLabel]
     .filter(Boolean)
     .map((value) => `<span>${escapeHtml(value)}</span>`)
@@ -282,7 +781,7 @@ function bookCardHtml(book) {
         <p class="book-desc">${escapeHtml(book.desc || '')}</p>
         <div class="book-foot">
           <span class="book-cta">Baca sekarang <span aria-hidden="true">→</span></span>
-          ${isUpload ? `<button class="book-delete" type="button" data-action="delete-upload" aria-label="Padam ${escapeHtml(book.title)}" title="Padam buku">🗑</button>` : ''}
+          ${canDelete ? `<button class="book-delete" type="button" data-action="delete-upload" aria-label="Padam ${escapeHtml(book.title)}" title="Padam buku">🗑</button>` : ''}
         </div>
       </div>
     </article>`;
@@ -297,17 +796,47 @@ function uploadCtaHtml() {
     </button>`;
 }
 
+function renderLibraryGate(mode) {
+  if (!libraryGate) return;
+  libraryGate.hidden = mode === 'hidden';
+  if (mode === 'hidden') return;
+
+  if (libraryGateNote) libraryGateNote.hidden = mode !== 'login';
+  libraryGateLogin.hidden = mode !== 'login';
+
+  if (mode === 'error') {
+    libraryGateTitle.textContent = 'Perkhidmatan log masuk tidak dapat dimuatkan';
+    libraryGateText.textContent = 'Pustaka Supabase gagal dimuatkan. Semak sambungan Internet dan muat semula halaman.';
+  } else if (mode === 'loading') {
+    libraryGateTitle.textContent = 'Menyemak sesi log masuk…';
+    libraryGateText.textContent = 'Sila tunggu sebentar.';
+  } else {
+    libraryGateTitle.textContent = 'Log masuk untuk membuka perpustakaan';
+    libraryGateText.textContent = 'Untuk keselamatan pelajar, semua buku hanya boleh dibaca selepas log masuk.';
+  }
+}
+
 function renderTabs() {
-  const counts = Object.fromEntries(FILTERS.map((filter) => [filter.key, state.library.filter((book) => matchesFilter(book, filter.key)).length]));
+  const counts = Object.fromEntries(
+    FILTERS.map((filter) => [filter.key, state.library.filter((book) => matchesFilter(book, filter.key)).length]),
+  );
   filterTabs.innerHTML = FILTERS.map((filter) => {
     const active = state.filter === filter.key;
-    return `<button class="filter-tab${active ? ' is-active' : ''}" type="button" role="tab" aria-selected="${active}" data-filter="${filter.key}">${filter.label}<span class="tab-count">${counts[filter.key]}</span></button>`;
+    const label = cloudOn && filter.cloudLabel ? filter.cloudLabel : filter.label;
+    return `<button class="filter-tab${active ? ' is-active' : ''}" type="button" role="tab" aria-selected="${active}" data-filter="${filter.key}">${label}<span class="tab-count">${counts[filter.key]}</span></button>`;
   }).join('');
 }
 
 function renderGrid() {
+  if (cloudOn && !state.session) {
+    booksGrid.hidden = true;
+    emptyState.hidden = true;
+    return;
+  }
+
   const filtered = state.library.filter((book) => matchesFilter(book, state.filter) && matchesQuery(book, state.query));
-  const showUploadCard = (state.filter === 'all' || state.filter === 'upload') && !state.query;
+  const showUploadCard =
+    canUploadBook() && (state.filter === 'all' || state.filter === 'upload') && !state.query;
 
   const cards = filtered.map(bookCardHtml);
   if (showUploadCard) cards.push(uploadCtaHtml());
@@ -319,20 +848,40 @@ function renderGrid() {
 }
 
 function refreshLibrary() {
-  const uploadBooks = state.uploads.map((upload) => ({
-    ...upload,
-    category: 'upload',
-    categoryBase: upload.category,
-    badge: 'Muat Naik Saya',
-    level: upload.category === 'rasmi' ? 'Buku Teks Rasmi' : 'Buku Tambahan',
-    pagesLabel: formatBytes(upload.size),
-    desc: `Fail PDF yang dimuat naik oleh guru · ${upload.fileName || 'fail.pdf'}`,
-    cover: ['#312e81', '#7c3aed'],
-    glyph: '📄',
-    type: 'upload',
-    pages: null,
-  }));
-  state.library = [...BOOKS, ...uploadBooks];
+  if (cloudOn) {
+    const cloudBooks = state.cloudBooks.map(mapCloudBook).filter(Boolean);
+    state.library = [...BOOKS, ...cloudBooks];
+  } else {
+    const uploadBooks = state.uploads.map((upload) => ({
+      ...upload,
+      category: 'upload',
+      categoryBase: upload.category,
+      badge: 'Muat Naik Saya',
+      level: upload.level || (upload.category === 'rasmi' ? 'Buku Teks Rasmi' : 'Buku Tambahan'),
+      pagesLabel: formatBytes(upload.size),
+      desc: `Fail PDF yang dimuat naik oleh guru · ${upload.fileName || 'fail.pdf'}`,
+      cover: ['#312e81', '#7c3aed'],
+      glyph: '📄',
+      type: 'upload',
+      pages: null,
+    }));
+    state.library = [...BOOKS, ...uploadBooks];
+  }
+
+  const locked = cloudOn && !state.session;
+  if (locked) {
+    renderLibraryGate(cloudInitFailed ? 'error' : 'login');
+    libraryToolbar.hidden = true;
+    filterTabs.innerHTML = '';
+    booksGrid.innerHTML = '';
+    booksGrid.hidden = true;
+    emptyState.hidden = true;
+    return;
+  }
+
+  renderLibraryGate('hidden');
+  libraryToolbar.hidden = false;
+  libraryToolbar.classList.add('in');
   renderTabs();
   renderGrid();
 }
@@ -350,9 +899,149 @@ async function loadUploads() {
   refreshLibrary();
 }
 
+async function reloadCloudBooks() {
+  if (!cloudOn || !state.session) {
+    state.cloudBooks = [];
+    return false;
+  }
+  try {
+    state.cloudBooks = await fetchCloudBooks();
+    return true;
+  } catch (error) {
+    console.warn('Gagal memuatkan buku awan:', error);
+    return false;
+  }
+}
+
+async function applyAuthSession(session) {
+  const nextSession = session || null;
+  const nextId = nextSession?.user?.id || null;
+  const prevId = state.session?.user?.id || null;
+  const token = ++authSyncToken;
+
+  state.session = nextSession;
+
+  if (!nextId) {
+    state.profile = null;
+    state.cloudBooks = [];
+    profileLoadedFor = null;
+    if (isReaderOpen()) closeReader();
+    if (authModalOpen) closeAuthModal();
+    updateAuthUI();
+    updateUploadAccess();
+    refreshLibrary();
+    return;
+  }
+
+  if (prevId !== nextId) lastActivity = Date.now();
+
+  if (prevId !== nextId || profileLoadedFor !== nextId) {
+    state.profile = null;
+    state.cloudBooks = [];
+    updateAuthUI();
+    updateUploadAccess();
+    refreshLibrary();
+
+    let profile = null;
+    try {
+      profile = await fetchProfile(nextId);
+    } catch (error) {
+      console.warn('Gagal memuatkan profil:', error);
+    }
+    if (token !== authSyncToken) return;
+
+    state.profile = profile;
+    profileLoadedFor = nextId;
+    updateAuthUI();
+    updateUploadAccess();
+    refreshLibrary();
+
+    let books = null;
+    try {
+      books = await fetchCloudBooks();
+    } catch (error) {
+      console.warn('Gagal memuatkan buku awan:', error);
+    }
+    if (token !== authSyncToken) return;
+
+    if (books) state.cloudBooks = books;
+    else showToast('Gagal memuatkan buku awan. Cuba muat semula.', 'error');
+
+    updateAuthUI();
+    updateUploadAccess();
+    refreshLibrary();
+    await openFromUrl();
+    return;
+  }
+
+  updateAuthUI();
+  updateUploadAccess();
+  refreshLibrary();
+}
+
+function failCloudInit() {
+  cloudInitFailed = true;
+  updateAuthUI();
+  updateUploadAccess();
+  refreshLibrary();
+}
+
+async function initCloudAuth() {
+  if (!cloudOn) return;
+
+  renderLibraryGate('loading');
+  libraryToolbar.hidden = true;
+  booksGrid.hidden = true;
+  emptyState.hidden = true;
+  updateUploadAccess();
+
+  if (cloudLibraryMissing) {
+    failCloudInit();
+    return;
+  }
+
+  const sb = getClient();
+  if (!sb) {
+    failCloudInit();
+    return;
+  }
+
+  setupIdleLogout();
+
+  sb.auth.onAuthStateChange((event, session) => {
+    authStateSeen = true;
+    window.setTimeout(() => {
+      void applyAuthSession(session);
+    }, 0);
+  });
+
+  // Jaring keselamatan: jika INITIAL_SESSION tidak tiba, ambil sesi secara manual.
+  window.setTimeout(async () => {
+    if (authStateSeen) return;
+    try {
+      const { data } = await sb.auth.getSession();
+      if (!authStateSeen) await applyAuthSession(data?.session || null);
+    } catch (error) {
+      console.warn('Gagal menyemak sesi:', error);
+      if (!authStateSeen) await applyAuthSession(null);
+    }
+  }, 1200);
+}
+
+/* =========================================================
+   BUKA / PADAM BUKU
+   ========================================================= */
 async function openLibraryBook(bookOrId, options = {}) {
+  if (cloudOn && !state.session) {
+    showToast('Sila log masuk untuk membuka buku.', 'error');
+    openAuthModal('login');
+    return;
+  }
+
   const id = typeof bookOrId === 'string' ? bookOrId : bookOrId.id;
-  let book = state.library.find((item) => item.id === id);
+  let book =
+    state.library.find((item) => item.id === id) ||
+    (typeof bookOrId === 'object' ? bookOrId : BOOKS.find((item) => item.id === id));
   if (!book) return;
 
   if (book.type === 'upload') {
@@ -363,6 +1052,15 @@ async function openLibraryBook(bookOrId, options = {}) {
     } catch (error) {
       console.error('Gagal membaca fail:', error);
       showToast('Fail PDF tidak dapat dibaca. Cuba muat naik semula.', 'error');
+      return;
+    }
+  } else if (book.type === 'cloud') {
+    try {
+      const signedUrl = await createBookSignedUrl(book.filePath, 3600);
+      book = { ...book, source: { url: signedUrl } };
+    } catch (error) {
+      console.error('Gagal membuka buku awan:', error);
+      showToast('Gagal membuka buku awan. Cuba lagi.', 'error');
       return;
     }
   }
@@ -384,6 +1082,34 @@ async function deleteUpload(id) {
     console.error(error);
     showToast('Gagal memadam buku. Cuba lagi.', 'error');
   }
+}
+
+async function deleteCloudBook(book) {
+  if (!canUploadBook()) {
+    showToast('Hanya guru yang log masuk boleh memadam buku awan.', 'error');
+    return;
+  }
+  if (!window.confirm(`Padam "${book.title}" daripada perpustakaan awan?`)) return;
+
+  try {
+    await deleteBookFromCloud({ id: book.id, filePath: book.filePath });
+    state.cloudBooks = state.cloudBooks.filter((item) => item.id !== book.id);
+    refreshLibrary();
+    showToast('Buku awan dipadam.', 'success');
+  } catch (error) {
+    console.error('Gagal memadam buku awan:', error);
+    showToast('Gagal memadam buku awan. Cuba lagi.', 'error');
+  }
+}
+
+async function deleteBook(id) {
+  const book = state.library.find((item) => item.id === id);
+  if (!book) return;
+  if (book.type === 'cloud') {
+    await deleteCloudBook(book);
+    return;
+  }
+  await deleteUpload(id);
 }
 
 function initLibraryEvents() {
@@ -411,7 +1137,7 @@ function initLibraryEvents() {
     const deleteBtn = event.target.closest('[data-action="delete-upload"]');
     if (deleteBtn) {
       const card = deleteBtn.closest('[data-book-id]');
-      if (card) deleteUpload(card.dataset.bookId);
+      if (card) void deleteBook(card.dataset.bookId);
       return;
     }
 
@@ -423,7 +1149,7 @@ function initLibraryEvents() {
     }
 
     const card = event.target.closest('[data-book-id]');
-    if (card) openLibraryBook(card.dataset.bookId);
+    if (card) void openLibraryBook(card.dataset.bookId);
   });
 
   booksGrid.addEventListener('keydown', (event) => {
@@ -432,12 +1158,14 @@ function initLibraryEvents() {
     const card = event.target.closest('[data-book-id]');
     if (card && event.target === card) {
       event.preventDefault();
-      openLibraryBook(card.dataset.bookId);
+      void openLibraryBook(card.dataset.bookId);
     }
   });
 }
 
-/* ---------- muat naik ---------- */
+/* =========================================================
+   MUAT NAIK
+   ========================================================= */
 function clearPickedFile() {
   pickedFile = null;
   pdfInput.value = '';
@@ -451,13 +1179,18 @@ function clearPickedFile() {
 
 function setPickedFile(file) {
   if (!file) return;
+  if (cloudOn && !canUploadBook()) {
+    showToast('Hanya guru yang log masuk boleh memuat naik buku.', 'error');
+    return;
+  }
+
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
   if (!isPdf) {
     showToast('Hanya fail PDF dibenarkan.', 'error');
     return;
   }
-  if (file.size > MAX_PDF_BYTES) {
-    showToast('Fail terlalu besar. Had percubaan ialah 150 MB.', 'error');
+  if (file.size > maxUploadBytes()) {
+    showToast(`Fail terlalu besar. Had ialah ${formatBytes(maxUploadBytes())}.`, 'error');
     return;
   }
 
@@ -467,7 +1200,9 @@ function setPickedFile(file) {
   dropzone.hidden = true;
   filePicked.hidden = false;
   uploadSubmit.disabled = false;
-  uploadHint.textContent = 'Sedia untuk dimuat naik ke perpustakaan.';
+  uploadHint.textContent = cloudOn
+    ? 'Sedia untuk dimuat naik ke awan.'
+    : 'Sedia untuk dimuat naik ke perpustakaan.';
 
   if (!bookTitleInput.value.trim()) {
     bookTitleInput.value = (file.name || '')
@@ -477,6 +1212,66 @@ function setPickedFile(file) {
       .trim()
       .slice(0, 90);
   }
+}
+
+function friendlyUploadError(error) {
+  const message = String(error?.message || error || '').toLowerCase();
+  if (message.includes('row-level security') || message.includes('new row violates')) {
+    return 'Akaun anda bukan guru atau sesi telah tamat. Sila log masuk semula.';
+  }
+  if (message.includes('bucket') || message.includes('not found')) {
+    return 'Storan buku belum disediakan. Sila jalankan schema.sql Supabase.';
+  }
+  if (message.includes('payload') || message.includes('too large') || message.includes('exceeded')) {
+    return 'Fail terlalu besar untuk had storan.';
+  }
+  if (message.includes('duplicate') || message.includes('already exists')) {
+    return 'Fail ini sudah wujud. Cuba muat naik semula.';
+  }
+  return 'Gagal memuat naik buku. Cuba lagi.';
+}
+
+function updateUploadAccess() {
+  if (!cloudOn) {
+    uploadForm.classList.remove('is-locked');
+    uploadLocked.hidden = true;
+    return;
+  }
+
+  const allowed = canUploadBook();
+  uploadForm.classList.toggle('is-locked', !allowed);
+  uploadLocked.hidden = allowed;
+  if (allowed) return;
+
+  if (cloudInitFailed) {
+    uploadLockedTitle.textContent = 'Log masuk tidak tersedia';
+    uploadLockedText.textContent = 'Perkhidmatan log masuk tidak dapat dimuatkan. Sila muat semula halaman.';
+    uploadLockedBtn.hidden = true;
+  } else if (!state.session) {
+    uploadLockedTitle.textContent = 'Log masuk sebagai guru';
+    uploadLockedText.textContent = 'Hanya akaun guru yang log masuk boleh memuat naik buku ke awan.';
+    uploadLockedBtn.hidden = false;
+    uploadLockedBtn.textContent = 'Log Masuk';
+  } else if (!state.profile) {
+    const failed = profileLoadedFor === state.session.user.id;
+    uploadLockedTitle.textContent = failed ? 'Profil tidak dapat dimuatkan' : 'Memuatkan profil…';
+    uploadLockedText.textContent = failed
+      ? 'Sila muat semula halaman atau hubungi admin sekolah.'
+      : 'Sila tunggu sebentar.';
+    uploadLockedBtn.hidden = true;
+  } else {
+    uploadLockedTitle.textContent = 'Akaun pelajar tidak boleh memuat naik';
+    uploadLockedText.textContent = 'Hanya guru boleh memuat naik buku. Anda masih boleh membaca semua buku.';
+    uploadLockedBtn.hidden = false;
+    uploadLockedBtn.textContent = 'Tukar Akaun';
+  }
+}
+
+function updateUploadStorageNote() {
+  if (!uploadStorageNote) return;
+  if (!cloudOn) return;
+  uploadStorageNote.innerHTML =
+    '<strong>Storan awan:</strong> Fail PDF dimuat naik ke bucket peribadi Supabase. Hanya guru yang log masuk boleh memuat naik; semua akaun yang log masuk boleh membaca melalui pautan sementara. Had fail: 50 MB.';
 }
 
 function initUpload() {
@@ -517,6 +1312,12 @@ function initUpload() {
 
   uploadForm.addEventListener('submit', async (event) => {
     event.preventDefault();
+
+    if (cloudOn && !canUploadBook()) {
+      showToast('Hanya guru yang log masuk boleh memuat naik buku.', 'error');
+      return;
+    }
+
     if (!pickedFile) {
       showToast('Sila pilih fail PDF dahulu.', 'error');
       return;
@@ -530,19 +1331,59 @@ function initUpload() {
     }
 
     const subject = bookSubjectInput.value || 'Lain-lain';
+    const level = bookLevelInput?.value.trim() || '';
     const category = uploadForm.querySelector('input[name="category"]:checked')?.value || 'rasmi';
+
+    uploadSubmit.disabled = true;
+
+    if (cloudOn) {
+      uploadSubmit.textContent = 'Memuat naik ke awan…';
+      uploadHint.textContent = 'Sedang memuat naik fail ke Supabase…';
+
+      try {
+        await uploadBookToCloud({
+          file: pickedFile,
+          title,
+          subject,
+          level,
+          category,
+          user: state.session.user,
+          uploaderName: state.profile?.full_name || state.session.user.email || '',
+        });
+
+        uploadForm.reset();
+        clearPickedFile();
+        state.filter = 'upload';
+        const loaded = await reloadCloudBooks();
+        refreshLibrary();
+        showToast(
+          loaded ? 'Buku berjaya dimuat naik ke awan!' : 'Buku dimuat naik, tetapi senarai perlu dimuat semula.',
+          'success',
+        );
+        document.getElementById('perpustakaan')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (error) {
+        console.error('Gagal memuat naik buku awan:', error);
+        showToast(friendlyUploadError(error), 'error');
+        uploadHint.textContent = 'Gagal memuat naik. Cuba lagi.';
+      } finally {
+        uploadSubmit.textContent = 'Muat Naik & Tambah ke Perpustakaan';
+        uploadSubmit.disabled = !pickedFile || !canUploadBook();
+      }
+      return;
+    }
+
     const meta = {
       id: `upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       type: 'upload',
       title,
       subject,
+      level,
       category,
       fileName: pickedFile.name || 'fail.pdf',
       size: pickedFile.size,
       addedAt: Date.now(),
     };
 
-    uploadSubmit.disabled = true;
     uploadSubmit.textContent = 'Menyimpan buku…';
     uploadHint.textContent = 'Sedang menyimpan fail di peranti…';
 
@@ -584,6 +1425,7 @@ function syncUrl(bookId, pageIndex = 0) {
 }
 
 async function openFromUrl() {
+  if (cloudOn && !state.session) return;
   const params = new URLSearchParams(window.location.search);
   const bookId = params.get('buku');
   if (!bookId) return;
@@ -613,16 +1455,25 @@ async function init() {
   });
   initLibraryEvents();
   initUpload();
-  refreshLibrary();
+  initAuthUI();
 
   heroDemoBtn?.addEventListener('click', () => {
-    const demo = state.library.find((book) => book.id === 'math-fractions')
-      || state.library.find((book) => book.type === 'interactive');
-    if (demo) openLibraryBook(demo);
+    if (cloudOn && !state.session) {
+      showToast('Sila log masuk untuk cuba demo.', '');
+      openAuthModal('login');
+      return;
+    }
+    const demo = BOOKS.find((book) => book.id === 'math-fractions') || BOOKS.find((book) => book.type === 'interactive');
+    if (demo) void openLibraryBook(demo);
   });
 
-  await loadUploads();
-  await openFromUrl();
+  if (cloudOn) {
+    updateUploadStorageNote();
+    await initCloudAuth();
+  } else {
+    await loadUploads();
+    await openFromUrl();
+  }
 
   if (document.readyState === 'complete') {
     registerServiceWorker();

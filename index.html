@@ -54,6 +54,10 @@
           <svg class="icon-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20.4 14.5A8.5 8.5 0 0 1 9.5 3.6 8.5 8.5 0 1 0 20.4 14.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
           <svg class="icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button>
+        <button class="btn btn-ghost btn-sm auth-btn" id="authBtn" type="button" aria-haspopup="dialog" aria-label="Log masuk atau akaun" title="Log masuk" hidden>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c.6-3.4 3.4-5.5 7-5.5s6.4 2.1 7 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span class="auth-label" id="authBtnLabel">Log Masuk</span>
+        </button>
         <a class="btn btn-primary btn-sm header-upload" href="#muat-naik">Muat Naik Buku</a>
         <button class="icon-btn menu-btn" id="menuToggle" type="button" aria-label="Buka menu" aria-expanded="false" aria-controls="mainNav">
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -212,7 +216,15 @@
           <p>Buku teks rasmi dan buku tambahan — dengan kandungan beranimasi yang boleh diterokai.</p>
         </div>
 
-        <div class="library-toolbar" data-reveal>
+        <div class="library-gate" id="libraryGate" hidden>
+          <div class="library-gate-icon" aria-hidden="true">🔒</div>
+          <h3 id="libraryGateTitle">Log masuk untuk membuka perpustakaan</h3>
+          <p id="libraryGateText">Untuk keselamatan pelajar, semua buku hanya boleh dibaca selepas log masuk.</p>
+          <button class="btn btn-primary" id="libraryGateLogin" type="button">Log Masuk / Daftar</button>
+          <p class="library-gate-note">Akaun pelajar &amp; guru memerlukan kod jemputan sekolah.</p>
+        </div>
+
+        <div class="library-toolbar" id="libraryToolbar" hidden>
           <div class="filter-tabs" id="filterTabs" role="tablist" aria-label="Tapis buku"></div>
           <label class="search-box">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -220,7 +232,7 @@
           </label>
         </div>
 
-        <div class="books-grid" id="booksGrid"></div>
+        <div class="books-grid" id="booksGrid" hidden></div>
 
         <div class="empty-state" id="emptyState" hidden>
           <div class="empty-icon" aria-hidden="true">🔍</div>
@@ -256,11 +268,17 @@
 
           <div class="upload-note">
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V8a4 4 0 0 1 8 0v2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
-            <p><strong>Nota percubaan:</strong> Fail disimpan di dalam pelayar peranti ini sahaja (IndexedDB). Ia tidak dimuat naik ke pelayan. Untuk kegunaan sekolah sebenar, borang ini boleh disambungkan kepada storan awan.</p>
+            <p id="uploadStorageNote"><strong>Nota percubaan:</strong> Fail disimpan di dalam pelayar peranti ini sahaja (IndexedDB). Ia tidak dimuat naik ke pelayan. Untuk kegunaan sekolah sebenar, borang ini boleh disambungkan kepada storan awan.</p>
           </div>
         </div>
 
         <form class="upload-card" id="uploadForm" data-reveal novalidate>
+          <div class="upload-locked" id="uploadLocked" hidden>
+            <span class="upload-locked-icon" aria-hidden="true">🔒</span>
+            <h3 id="uploadLockedTitle">Log masuk sebagai guru</h3>
+            <p id="uploadLockedText">Hanya akaun guru boleh memuat naik buku ke awan.</p>
+            <button class="btn btn-primary" id="uploadLockedBtn" type="button">Log Masuk</button>
+          </div>
           <h3>Muat Naik Buku Baharu</h3>
 
           <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Pilih atau seret fail PDF ke sini">
@@ -295,6 +313,11 @@
               </select>
             </label>
           </div>
+
+          <label class="field">
+            <span>Tingkatan / kelas (pilihan)</span>
+            <input type="text" id="bookLevelInput" placeholder="Contoh: Tingkatan 1 atau Tahun 5" maxlength="60">
+          </label>
 
           <fieldset class="field category-field">
             <legend>Kategori</legend>
@@ -344,6 +367,77 @@
     </div>
   </footer>
 
+  <!-- AKAUN / LOG MASUK -->
+  <div class="auth-modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authTitle" hidden>
+    <div class="auth-shell" id="authShell">
+      <button class="icon-btn auth-close" id="authClose" type="button" aria-label="Tutup" title="Tutup">✕</button>
+
+      <div class="auth-head">
+        <img src="assets/favicon.svg" alt="" width="48" height="48">
+        <div>
+          <h2 id="authTitle">Akaun HIGHTECH EDUCATION</h2>
+          <p>Log masuk untuk membuka perpustakaan.</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs" id="authTabs" role="tablist" aria-label="Log masuk atau daftar">
+        <button class="auth-tab is-active" id="authTabLogin" type="button" role="tab" aria-selected="true" data-auth-tab="login">Log Masuk</button>
+        <button class="auth-tab" id="authTabSignup" type="button" role="tab" aria-selected="false" data-auth-tab="signup">Daftar</button>
+      </div>
+
+      <form class="auth-form" id="loginForm" novalidate autocomplete="on">
+        <label class="field">
+          <span>E-mel</span>
+          <input type="email" id="loginEmail" name="email" autocomplete="username" required>
+        </label>
+        <label class="field">
+          <span>Kata laluan</span>
+          <input type="password" id="loginPassword" name="password" autocomplete="current-password" required>
+        </label>
+        <p class="auth-error" id="loginError" role="alert" hidden></p>
+        <button class="btn btn-primary btn-lg btn-block" id="loginSubmit" type="submit">Log Masuk</button>
+      </form>
+
+      <form class="auth-form" id="signupForm" novalidate hidden>
+        <label class="field">
+          <span>Nama penuh</span>
+          <input type="text" id="signupName" autocomplete="name" maxlength="80" required>
+        </label>
+        <label class="field">
+          <span>E-mel</span>
+          <input type="email" id="signupEmail" autocomplete="email" required>
+        </label>
+        <label class="field">
+          <span>Kata laluan</span>
+          <input type="password" id="signupPassword" autocomplete="new-password" minlength="6" required>
+        </label>
+        <label class="field">
+          <span>Sahkan kata laluan</span>
+          <input type="password" id="signupPassword2" autocomplete="new-password" required>
+        </label>
+        <label class="field">
+          <span>Kod jemputan</span>
+          <input type="text" id="signupInvite" autocomplete="off" placeholder="Kod daripada guru / admin" maxlength="40" required>
+        </label>
+        <p class="field-hint">Setiap kod hanya boleh digunakan sekali. Peranan guru/pelajar ditentukan oleh kod.</p>
+        <p class="auth-error" id="signupError" role="alert" hidden></p>
+        <p class="auth-notice" id="signupNotice" role="status" hidden></p>
+        <button class="btn btn-primary btn-lg btn-block" id="signupSubmit" type="submit">Daftar Akaun</button>
+      </form>
+
+      <div class="auth-account" id="authAccount" hidden>
+        <div class="auth-avatar" id="authAvatar" aria-hidden="true"></div>
+        <h3 id="authAccountName"></h3>
+        <p class="auth-account-email" id="authAccountEmail"></p>
+        <span class="auth-role" id="authAccountRole"></span>
+        <p class="auth-session-note">Sesi ini akan tamat apabila pelayar/aplikasi ditutup. Sentiasa log keluar selepas digunakan.</p>
+        <button class="btn btn-ghost btn-block" id="logoutBtn" type="button">Log Keluar</button>
+      </div>
+
+      <p class="auth-foot">Jangan kongsi kata laluan atau kod jemputan.</p>
+    </div>
+  </div>
+
   <!-- READER -->
   <div class="reader" id="reader" role="dialog" aria-modal="true" aria-labelledby="readerTitle" hidden>
     <div class="reader-shell" id="readerShell">
@@ -389,6 +483,7 @@
     <div class="noscript">Aktifkan JavaScript untuk menggunakan perpustakaan dan pembaca buku.</div>
   </noscript>
 
+  <script src="assets/vendor/supabase/supabase.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

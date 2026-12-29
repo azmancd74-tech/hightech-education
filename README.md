@@ -11,7 +11,7 @@
 
 ## Tangkapan skrin
 
-*(Tema gelap — tema cerah juga tersedia melalui butang tukar tema.)*
+*(Tangkapan skrin mod demo — tema gelap; tema cerah juga tersedia melalui butang tukar tema.)*
 
 <table>
   <tr>
@@ -34,13 +34,14 @@
 
 ## Apa yang ada dalam prototaip ini
 
-- **Perpustakaan buku** — tapisan mengikut kategori (Buku Teks Rasmi / Buku Tambahan / Muat Naik Saya) dan carian.
+- **Perpustakaan buku** — tapisan mengikut kategori (Buku Teks Rasmi / Buku Tambahan / Buku Muat Naik dalam mod awan) dan carian.
 - **3 buku interaktif beranimasi:**
   - **Matematik** — *Pecahan: Tambah & Tolak* (bar pecahan, contoh pengiraan langkah demi langkah, kuiz).
   - **Sains** — *Kitaran Air* (diagram animasi 5 proses + fakta).
   - **Sains (Buku Tambahan)** — *Sistem Suria: Jelajah Planet* (animasi orbit, fakta planet, kuiz).
 - **Pembaca PDF beranimasi** — fail PDF dirender halaman demi halaman dengan peralihan yang licin, menggunakan [PDF.js](https://mozilla.github.io/pdf.js/) yang disertakan secara tempatan (tiada CDN).
-- **Muat naik buku (guru)** — seret & lepas fail PDF, isi tajuk/subjek/kategori, kemudian buku muncul dalam perpustakaan.
+- **Muat naik buku (guru)** — seret & lepas fail PDF, isi tajuk/subjek/tingkatan/kategori, kemudian buku muncul dalam perpustakaan. Mod demo menyimpan pada peranti (IndexedDB); mod awan menyimpan dalam Supabase Storage.
+- **Log masuk & peranan (Fasa 1)** — perpustakaan dikunci sehingga pengguna log masuk; peranan `guru`/`pelajar` ditentukan oleh kod jemputan sekali guna; hanya guru boleh muat naik/padam buku; PDF disimpan dalam bucket peribadi dan dibaca melalui signed URL sementara. Sesi tidak kekal selepas pelayar ditutup dan tamat automatik selepas 30 minit tidak aktif.
 - **Reka bentuk responsif** — sesuai untuk tablet, PC dan laptop; tema cerah/gelap; saiz teks boleh dibesarkan; mod skrin penuh.
 - **PWA** — boleh dipasang sebagai aplikasi dan dibaca di luar talian selepas lawatan pertama (service worker).
 - **Pautan dalaman** — contoh: `?buku=math-fractions&halaman=2` membuka buku terus pada halaman tertentu.
@@ -114,20 +115,35 @@ Untuk kandungan yang benar-benar "hidup", gunakan buku interaktif. Fail PDF yang
 
 ---
 
-## Fungsi muat naik buku (untuk guru)
+## Log masuk, peranan & storan buku (Fasa 1)
 
-1. Pergi ke bahagian **Untuk Guru** atau klik **Muat Naik Buku**.
-2. Pilih atau seret & lepas fail **PDF** (had percubaan: 150 MB).
-3. Isi tajuk, subjek dan kategori.
-4. Klik **Muat Naik & Tambah ke Perpustakaan**.
+Fasa 1 yang sudah disediakan dalam kod:
 
-**Nota penting tentang storan:** Untuk prototaip ini, fail disimpan dalam **IndexedDB pelayar peranti itu sahaja** — ia tidak dimuat naik ke pelayan dan tidak berkongsi dengan peranti lain. Ini bermakna:
+- **Log masuk / daftar** menggunakan Supabase Auth (e-mel + kata laluan).
+- **Perpustakaan dikunci** sehingga pengguna log masuk; buku demo juga tidak dipaparkan kepada pengguna yang belum log masuk.
+- **Peranan `guru` / `pelajar`** ditentukan oleh **kod jemputan sekali guna** yang dicipta admin. Pengguna tidak boleh memilih sendiri peranan guru.
+- **Hanya guru** boleh memuat naik atau memadam buku awan; pelajar hanya membaca.
+- **PDF** disimpan dalam **bucket peribadi Supabase Storage** (had 50 MB, PDF sahaja) dan dibaca melalui **signed URL sementara**.
+- **Sesi selamat** — sesi disimpan dalam `sessionStorage` (hilang apabila pelayar/aplikasi ditutup), ada butang **Log Keluar**, dan log keluar automatik selepas **30 minit** tidak aktif.
 
-- Buku yang dimuat naik hanya kelihatan pada pelayar/peranti yang sama.
-- Menghapuskan data pelayar akan memadamkan buku berkenaan.
-- Untuk kegunaan sekolah sebenar, bahagian ini perlu disambungkan kepada storan awan/pelayan dan sistem log masuk guru.
+### Mod demo vs mod awan
 
-Fungsi **padam** disediakan pada kad buku yang dimuat naik.
+- Jika [`supabase-config.js`](supabase-config.js) masih kosong → tapak berjalan dalam **mod demo**: perpustakaan terbuka, muat naik disimpan dalam IndexedDB peranti (had 150 MB).
+- Jika `SUPABASE_URL` dan `SUPABASE_ANON_KEY` diisi → **mod awan** aktif dan semua ciri Fasa 1 di atas berkuat kuasa.
+
+**Persediaan Supabase:** jalankan skema SQL, cipta kod jemputan, dan isi `supabase-config.js`. Langkah lengkap ada di [`supabase/README.md`](supabase/README.md).
+
+> **Status semasa:** kod Fasa 1 sudah diuji dengan mock Supabase (log masuk, peranan, kunci perpustakaan, muat naik/padam awan, deep link, sesi). Mod awan sebenar hanya aktif selepas kunci projek Supabase diisi dan skema SQL dijalankan.
+
+### Jalan pantas muat naik (guru)
+
+1. Log masuk sebagai guru (mod awan) — atau guna mod demo tanpa log masuk.
+2. Pergi ke bahagian **Untuk Guru** atau klik **Muat Naik Buku**.
+3. Pilih atau seret & lepas fail **PDF** (had 50 MB mod awan; 150 MB mod demo).
+4. Isi tajuk, subjek, tingkatan/kelas (pilihan) dan kategori.
+5. Klik **Muat Naik & Tambah ke Perpustakaan**.
+
+**Nota storan:** Dalam mod demo, fail hanya kelihatan pada pelayar/peranti yang sama dan hilang jika data pelayar dipadam. Dalam mod awan, fail disimpan di Supabase dan boleh dilihat pada semua peranti oleh pengguna yang log masuk. Fungsi **padam** tersedia pada kad buku (guru sahaja dalam mod awan).
 
 ---
 
@@ -137,7 +153,9 @@ Fungsi **padam** disediakan pada kad buku yang dimuat naik.
 HIGHTECH_EDUCATION/
 ├── index.html               Halaman utama (landing, perpustakaan, borang muat naik, pembaca)
 ├── styles.css               Gaya penuh + animasi CSS
-├── app.js                   Logik perpustakaan, carian, muat naik (IndexedDB), tema, PWA
+├── app.js                   Logik perpustakaan, carian, muat naik, log masuk/akaun, kunci akses, tema, PWA
+├── cloud.js                 Operasi Supabase (profil, buku, Storage, signed URL)
+├── supabase-config.js       Project URL + anon/publishable key (kosong = mod demo)
 ├── books.js                 Kandungan buku demo + fungsi interaksi
 ├── reader.js                Pembaca buku interaktif & kawalan pembaca
 ├── pdf-reader.js            Pembaca PDF (PDF.js)
@@ -146,11 +164,15 @@ HIGHTECH_EDUCATION/
 ├── manifest.webmanifest     Manifest PWA
 ├── README.md
 ├── .gitignore
+├── supabase/
+│   ├── schema.sql           Jadual, trigger, RLS, bucket & polisi Storage
+│   └── README.md            Panduan persediaan + pengurusan kod jemputan
 └── assets/
     ├── favicon.svg
     ├── icon-192.png, icon-512.png, apple-touch-icon.png
     ├── pdf/modul-pecahan.pdf
-    └── vendor/pdfjs/        PDF.js + fail sumber (cmaps, fonts, wasm)
+    ├── vendor/pdfjs/        PDF.js + fail sumber (cmaps, fonts, wasm)
+    └── vendor/supabase/     Klien Supabase JS (UMD, tempatan)
 ```
 
 ---
@@ -228,14 +250,17 @@ Cara paling mudah untuk percubaan: muat naik PDF melalui borang dalam bahagian *
 
 **Had semasa:**
 
-- Tiada log masuk / peranan guru & pelajar.
-- Muat naik hanya disimpan di peranti pembaca (belum ada pelayan).
+- Fasa 1 (log masuk, kod jemputan, RLS, bucket peribadi, sesi selamat) sudah ada dalam kod tetapi **belum aktif** sehingga `supabase-config.js` diisi dan `schema.sql` dijalankan.
+- Belum ada UI admin untuk mencipta/mengurus kod jemputan (guna SQL Editor).
+- Belum ada aliran "lupa kata laluan" atau pengurusan peranti/sesi melalui UI.
+- Buku demo interaktif ialah aset statik; kawalan log masuk untuk buku demo adalah di peringkat UI. Buku sekolah sebenar (dimuat naik guru) dilindungi oleh bucket peribadi + signed URL.
 - Buku demo bukan buku teks berhak cipta; ia kandungan contoh yang dibina khas.
 - Pautan dalaman dan muat naik bergantung pada pelayar moden (Chrome/Edge/Firefox/Safari terkini).
 
 **Idea seterusnya:**
 
-- Log masuk guru/pelajar + storan awan (contoh: Supabase, Firebase atau pelayan sendiri).
+- Papan pemuka guru: cipta kod jemputan, urus akaun pelajar, kelas, tugasan dan kemajuan.
+- Aliran "lupa kata laluan" dan pengurusan sesi/peranti aktif.
 - Katalog buku teks rasmi KPM (dengan kebenaran penerbit/KPM) dan buku tambahan sekolah.
 - Mod guru: susun buku mengikut kelas/subjek, tugasan dan kemajuan pelajar.
 - Lebih banyak animasi: simulasi Sains, graf interaktif, geometri, sejarah garis masa.
@@ -249,6 +274,7 @@ Cara paling mudah untuk percubaan: muat naik PDF melalui borang dalam bahagian *
 ## Kredit
 
 - [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0) — salinan lesen di `assets/vendor/pdfjs/LICENSE`.
+- [Supabase JS](https://supabase.com/docs/reference/javascript) (MIT) — salinan lesen di `assets/vendor/supabase/LICENSE`.
 - Ikon & ilustrasi: dibina sendiri menggunakan CSS, SVG dan Pillow.
 - Dibina sebagai prototaip percubaan untuk **HIGHTECH EDUCATION**.
 

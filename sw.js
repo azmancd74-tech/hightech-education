@@ -3,7 +3,7 @@
    Strategi: rangkaian dahulu, cache sebagai sandaran.
    ========================================================= */
 
-const CACHE_NAME = 'hte-v1';
+const CACHE_NAME = 'hte-v2';
 
 const CORE_ASSETS = [
   './',
@@ -12,6 +12,8 @@ const CORE_ASSETS = [
   './app.js',
   './books.js',
   './reader.js',
+  './cloud.js',
+  './supabase-config.js',
   './pdf-reader.js',
   './manifest.webmanifest',
   './assets/favicon.svg',
@@ -21,6 +23,7 @@ const CORE_ASSETS = [
   './assets/pdf/modul-pecahan.pdf',
   './assets/vendor/pdfjs/pdf.min.mjs',
   './assets/vendor/pdfjs/pdf.worker.min.mjs',
+  './assets/vendor/supabase/supabase.js',
 ];
 
 self.addEventListener('install', (event) => {
