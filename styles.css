@@ -1192,6 +1192,58 @@ html[data-theme="dark"] .icon-rose { --ic: #fda4af; }
   font-size: 13px; text-align: center; box-shadow: var(--shadow-md);
 }
 
+/* ---------- ensiklopedia mini ---------- */
+.encyclopedia {
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--brand-2) 4%, transparent) 50%, transparent);
+}
+.ency-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+.ency-card {
+  display: flex; align-items: flex-start; gap: 14px;
+  width: 100%; padding: 18px; text-align: left;
+  color: var(--ink); font-family: var(--font-body);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: var(--shadow-sm); cursor: pointer;
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+  animation: cardIn 0.45s ease both;
+}
+.ency-card:hover {
+  transform: translateY(-4px); box-shadow: var(--shadow-md);
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--line));
+}
+.ency-card:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+.ency-card-icon {
+  flex: none; display: grid; place-items: center;
+  width: 52px; height: 52px; border-radius: 14px;
+  font-size: 25px; color: #fff;
+  background: linear-gradient(135deg, var(--ec1), var(--ec2));
+  box-shadow: 0 10px 20px -12px color-mix(in srgb, var(--ec1) 80%, transparent);
+}
+.ency-card-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ency-card-meta {
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--brand-ink);
+}
+.ency-card-title {
+  font-family: var(--font-display); font-size: 17px; line-height: 1.25;
+  letter-spacing: -0.01em; font-weight: 800;
+}
+.ency-card-summary {
+  color: var(--muted); font-size: 13px; line-height: 1.55;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ency-card-cta { margin-top: 4px; color: var(--brand-ink); font-size: 12.5px; font-weight: 750; }
+.ency-source {
+  margin-top: 1.6em; padding-top: 0.9em;
+  border-top: 1px solid var(--reader-line);
+  font-size: 0.78em; line-height: 1.55; color: var(--muted); opacity: 0.85;
+}
+.ency-article .fact-grid { grid-template-columns: repeat(3, 1fr); }
+
 /* ---------- akaun / log masuk ---------- */
 .auth-btn { gap: 7px; }
 .auth-btn .auth-label { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1504,6 +1556,7 @@ html[data-theme="dark"] .auth-role.role-guru { color: #fcd34d; }
 
 @media (max-width: 700px) {
   .header-upload { display: none; }
+  .ency-article .fact-grid { grid-template-columns: 1fr; }
 }
 
 /* ---------- kurangkan gerakan ---------- */

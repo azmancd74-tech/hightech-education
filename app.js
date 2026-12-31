@@ -3,6 +3,7 @@
    Fasa 1: log masuk Supabase, peranan, kod jemputan, awan
    ========================================================= */
 import { BOOKS } from './books.js';
+import { ENCYCLOPEDIA, ENCYCLOPEDIA_CATEGORIES } from './encyclopedia/index.js';
 import { initReader, openBook, closeReader, isReaderOpen } from './reader.js';
 import { IDLE_LOGOUT_MINUTES } from './supabase-config.js';
 import {
@@ -81,6 +82,19 @@ const authAccountEmail = document.getElementById('authAccountEmail');
 const authAccountRole = document.getElementById('authAccountRole');
 const logoutBtn = document.getElementById('logoutBtn');
 
+const encyGate = document.getElementById('encyGate');
+const encyGateTitle = document.getElementById('encyGateTitle');
+const encyGateText = document.getElementById('encyGateText');
+const encyGateLogin = document.getElementById('encyGateLogin');
+const encyGateNote = encyGate?.querySelector('.library-gate-note') || null;
+const encyToolbar = document.getElementById('encyToolbar');
+const encyTabs = document.getElementById('encyTabs');
+const encySearch = document.getElementById('encySearch');
+const encyGrid = document.getElementById('encyGrid');
+const encyEmpty = document.getElementById('encyEmpty');
+const encyClearBtn = document.getElementById('encyClearBtn');
+const encyCount = document.getElementById('encyCount');
+
 /* ---------- pemalar ---------- */
 const cloudOn = cloudConfigured;
 const FILTERS = [
@@ -93,6 +107,7 @@ const LOCAL_MAX_PDF_BYTES = 150 * 1024 * 1024;
 const CLOUD_MAX_PDF_BYTES = 50 * 1024 * 1024;
 const DB_NAME = 'hte-education';
 const DB_VERSION = 1;
+const ENCY_BY_ID = new Map(ENCYCLOPEDIA.map((article) => [article.id, article]));
 
 /* ---------- keadaan ---------- */
 const state = {
@@ -103,6 +118,8 @@ const state = {
   cloudBooks: [],
   session: null,
   profile: null,
+  encyCategory: 'Semua',
+  encyQuery: '',
 };
 
 let dbPromise = null;
@@ -644,6 +661,7 @@ function initAuthUI() {
   });
 
   libraryGateLogin.addEventListener('click', () => openAuthModal('login'));
+  encyGateLogin.addEventListener('click', () => openAuthModal('login'));
   uploadLockedBtn.addEventListener('click', () => openAuthModal(state.session ? 'account' : 'login'));
 
   document.addEventListener('keydown', (event) => {
@@ -816,6 +834,157 @@ function renderLibraryGate(mode) {
   }
 }
 
+function articleMinutes(article) {
+  const words = article.html
+    .replace(/<[^>]+>/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  return Math.max(1, Math.round(words / 200));
+}
+
+function encyCardHtml(article) {
+  const [color1, color2] = article.colors || ['#4338ca', '#0ea5e9'];
+  const minutes = articleMinutes(article);
+  return `
+    <button class="ency-card" type="button" data-article-id="${escapeHtml(article.id)}" aria-label="Baca ${escapeHtml(article.title)}">
+      <span class="ency-card-icon" style="--ec1:${color1};--ec2:${color2}" aria-hidden="true">${escapeHtml(article.icon || '📘')}</span>
+      <span class="ency-card-body">
+        <span class="ency-card-meta">${escapeHtml(article.category)} · ${minutes} minit</span>
+        <strong class="ency-card-title">${escapeHtml(article.title)}</strong>
+        <span class="ency-card-summary">${escapeHtml(article.summary)}</span>
+        <span class="ency-card-cta">Baca <span aria-hidden="true">→</span></span>
+      </span>
+    </button>`;
+}
+
+function renderEncyclopediaGate(mode) {
+  if (!encyGate) return;
+  encyGate.hidden = mode === 'hidden';
+  if (mode === 'hidden') return;
+
+  if (encyGateNote) encyGateNote.hidden = mode !== 'login';
+  encyGateLogin.hidden = mode !== 'login';
+
+  if (mode === 'error') {
+    encyGateTitle.textContent = 'Ensiklopedia tidak dapat dimuatkan';
+    encyGateText.textContent = 'Perkhidmatan log masuk tidak tersedia. Semak sambungan Internet dan muat semula halaman.';
+  } else if (mode === 'loading') {
+    encyGateTitle.textContent = 'Menyemak sesi log masuk…';
+    encyGateText.textContent = 'Sila tunggu sebentar.';
+  } else {
+    encyGateTitle.textContent = 'Log masuk untuk membuka ensiklopedia';
+    encyGateText.textContent = 'Kandungan pembelajaran memerlukan akaun pelajar atau guru.';
+  }
+}
+
+function refreshEncyclopediaAccess() {
+  if (!encyGate) return;
+  const locked = cloudOn && !state.session;
+  if (locked) {
+    renderEncyclopediaGate(cloudInitFailed ? 'error' : 'login');
+    encyToolbar.hidden = true;
+    encyTabs.innerHTML = '';
+    encyGrid.innerHTML = '';
+    encyGrid.hidden = true;
+    encyEmpty.hidden = true;
+    return;
+  }
+  renderEncyclopediaGate('hidden');
+  encyToolbar.hidden = false;
+  renderEncyTabs();
+  renderEncyGrid();
+}
+
+function renderEncyTabs() {
+  const categories = ['Semua', ...ENCYCLOPEDIA_CATEGORIES];
+  const counts = {
+    Semua: ENCYCLOPEDIA.length,
+    ...Object.fromEntries(
+      ENCYCLOPEDIA_CATEGORIES.map((category) => [
+        category,
+        ENCYCLOPEDIA.filter((article) => article.category === category).length,
+      ]),
+    ),
+  };
+
+  encyTabs.innerHTML = categories
+    .map((category) => {
+      const active = state.encyCategory === category;
+      return `<button class="filter-tab${active ? ' is-active' : ''}" type="button" role="tab" aria-selected="${active}" data-ency-category="${escapeHtml(category)}">${escapeHtml(category)}<span class="tab-count">${counts[category]}</span></button>`;
+    })
+    .join('');
+}
+
+function renderEncyGrid() {
+  const query = state.encyQuery.toLowerCase();
+  const filtered = ENCYCLOPEDIA.filter((article) => {
+    if (state.encyCategory !== 'Semua' && article.category !== state.encyCategory) return false;
+    if (!query) return true;
+    const haystack = `${article.title} ${article.category} ${article.summary} ${article.keywords}`.toLowerCase();
+    return query
+      .split(/\s+/)
+      .filter(Boolean)
+      .every((term) => haystack.includes(term));
+  });
+
+  encyGrid.innerHTML = filtered.map(encyCardHtml).join('');
+  const empty = filtered.length === 0;
+  encyEmpty.hidden = !empty;
+  encyGrid.hidden = empty;
+}
+
+async function openEncyclopediaArticle(id) {
+  if (cloudOn && !state.session) {
+    showToast('Sila log masuk untuk membuka ensiklopedia.', 'error');
+    openAuthModal('login');
+    return;
+  }
+
+  const article = ENCY_BY_ID.get(id);
+  if (!article) return;
+
+  await openBook({
+    id: article.id,
+    title: article.title,
+    badge: `Ensiklopedia · ${article.category}`,
+    category: 'encyclopedia',
+    type: 'interactive',
+    pages: [{ title: article.title, html: article.html }],
+  });
+}
+
+function initEncyclopediaEvents() {
+  if (encyCount) encyCount.textContent = String(ENCYCLOPEDIA.length);
+
+  encyTabs.addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-ency-category]');
+    if (!tab) return;
+    state.encyCategory = tab.dataset.encyCategory;
+    renderEncyTabs();
+    renderEncyGrid();
+  });
+
+  encySearch.addEventListener('input', () => {
+    state.encyQuery = encySearch.value.trim();
+    renderEncyGrid();
+  });
+
+  encyClearBtn.addEventListener('click', () => {
+    state.encyQuery = '';
+    state.encyCategory = 'Semua';
+    encySearch.value = '';
+    renderEncyTabs();
+    renderEncyGrid();
+    encySearch.focus();
+  });
+
+  encyGrid.addEventListener('click', (event) => {
+    const card = event.target.closest('[data-article-id]');
+    if (card) void openEncyclopediaArticle(card.dataset.articleId);
+  });
+}
+
 function renderTabs() {
   const counts = Object.fromEntries(
     FILTERS.map((filter) => [filter.key, state.library.filter((book) => matchesFilter(book, filter.key)).length]),
@@ -848,6 +1017,8 @@ function renderGrid() {
 }
 
 function refreshLibrary() {
+  refreshEncyclopediaAccess();
+
   if (cloudOn) {
     const cloudBooks = state.cloudBooks.map(mapCloudBook).filter(Boolean);
     state.library = [...BOOKS, ...cloudBooks];
@@ -990,9 +1161,15 @@ async function initCloudAuth() {
   if (!cloudOn) return;
 
   renderLibraryGate('loading');
+  renderEncyclopediaGate('loading');
   libraryToolbar.hidden = true;
   booksGrid.hidden = true;
   emptyState.hidden = true;
+  encyToolbar.hidden = true;
+  encyTabs.innerHTML = '';
+  encyGrid.innerHTML = '';
+  encyGrid.hidden = true;
+  encyEmpty.hidden = true;
   updateUploadAccess();
 
   if (cloudLibraryMissing) {
@@ -1429,6 +1606,12 @@ async function openFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const bookId = params.get('buku');
   if (!bookId) return;
+
+  if (ENCY_BY_ID.has(bookId)) {
+    await openEncyclopediaArticle(bookId);
+    return;
+  }
+
   const book = state.library.find((item) => item.id === bookId);
   if (!book) return;
   const page = Math.max(0, (Number.parseInt(params.get('halaman'), 10) || 1) - 1);
@@ -1454,6 +1637,7 @@ async function init() {
     onClose: () => syncUrl(null),
   });
   initLibraryEvents();
+  initEncyclopediaEvents();
   initUpload();
   initAuthUI();
 

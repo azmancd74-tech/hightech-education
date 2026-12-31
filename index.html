@@ -46,6 +46,7 @@
         <a class="nav-link" href="#utama">Utama</a>
         <a class="nav-link" href="#ciri">Ciri</a>
         <a class="nav-link" href="#perpustakaan">Perpustakaan</a>
+        <a class="nav-link" href="#ensiklopedia">Ensiklopedia</a>
         <a class="nav-link" href="#muat-naik">Untuk Guru</a>
       </nav>
 
@@ -243,6 +244,42 @@
       </div>
     </section>
 
+    <!-- ENSIKLOPEDIA -->
+    <section class="section encyclopedia" id="ensiklopedia">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <span class="section-eyebrow">Ensiklopedia mini</span>
+          <h2>Ilmu di hujung jari.</h2>
+          <p>Ringkasan topik terpilih dalam Bahasa Melayu untuk bacaan pantas dan ulang kaji. <strong>Edisi 1 · <span id="encyCount">40</span> topik.</strong></p>
+        </div>
+
+        <div class="library-gate" id="encyGate" hidden>
+          <div class="library-gate-icon" aria-hidden="true">📚</div>
+          <h3 id="encyGateTitle">Log masuk untuk membuka ensiklopedia</h3>
+          <p id="encyGateText">Kandungan pembelajaran memerlukan akaun pelajar atau guru.</p>
+          <button class="btn btn-primary" id="encyGateLogin" type="button">Log Masuk / Daftar</button>
+          <p class="library-gate-note">Akaun memerlukan kod jemputan sekolah.</p>
+        </div>
+
+        <div class="library-toolbar" id="encyToolbar" hidden>
+          <div class="filter-tabs" id="encyTabs" role="tablist" aria-label="Tapis kategori ensiklopedia"></div>
+          <label class="search-box">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <input id="encySearch" type="search" placeholder="Cari topik ensiklopedia..." autocomplete="off" aria-label="Cari topik ensiklopedia">
+          </label>
+        </div>
+
+        <div class="ency-grid" id="encyGrid" hidden></div>
+
+        <div class="empty-state" id="encyEmpty" hidden>
+          <div class="empty-icon" aria-hidden="true">🔎</div>
+          <h3>Tiada topik ditemui</h3>
+          <p>Cuba kata kunci lain atau pilih kategori berbeza.</p>
+          <button class="btn btn-ghost" id="encyClearBtn" type="button">Kosongkan carian</button>
+        </div>
+      </div>
+    </section>
+
     <!-- UPLOAD / TEACHER -->
     <section class="section upload-section" id="muat-naik">
       <div class="container upload-grid">
@@ -350,6 +387,7 @@
       <div class="footer-col">
         <h4>Pautan</h4>
         <a href="#perpustakaan">Perpustakaan</a>
+        <a href="#ensiklopedia">Ensiklopedia</a>
         <a href="#muat-naik">Muat Naik Buku</a>
         <a href="#ciri">Ciri-ciri</a>
       </div>

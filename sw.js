@@ -3,7 +3,7 @@
    Strategi: rangkaian dahulu, cache sebagai sandaran.
    ========================================================= */
 
-const CACHE_NAME = 'hte-v2';
+const CACHE_NAME = 'hte-v3';
 
 const CORE_ASSETS = [
   './',
@@ -14,6 +14,16 @@ const CORE_ASSETS = [
   './reader.js',
   './cloud.js',
   './supabase-config.js',
+  './encyclopedia/index.js',
+  './encyclopedia/helpers.js',
+  './encyclopedia/sains.js',
+  './encyclopedia/matematik.js',
+  './encyclopedia/sejarah.js',
+  './encyclopedia/geografi.js',
+  './encyclopedia/bahasa.js',
+  './encyclopedia/teknologi.js',
+  './encyclopedia/kesihatan.js',
+  './encyclopedia/alam-sekitar.js',
   './pdf-reader.js',
   './manifest.webmanifest',
   './assets/favicon.svg',

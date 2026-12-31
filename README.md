@@ -26,6 +26,10 @@
     <td><img src="assets/screenshots/reader-solar.png" alt="Animasi orbit sistem suria"></td>
     <td><img src="assets/screenshots/reader-pdf.png" alt="Pembaca PDF beranimasi"></td>
   </tr>
+  <tr>
+    <td><img src="assets/screenshots/encyclopedia.png" alt="Ensiklopedia Mini dengan carian dan kategori"></td>
+    <td><img src="assets/screenshots/reader-encyclopedia.png" alt="Pembaca artikel Ensiklopedia Mini"></td>
+  </tr>
 </table>
 
 <img src="assets/screenshots/home-mobile.png" alt="Paparan mudah alih" width="300">
@@ -35,13 +39,14 @@
 ## Apa yang ada dalam prototaip ini
 
 - **Perpustakaan buku** — tapisan mengikut kategori (Buku Teks Rasmi / Buku Tambahan / Buku Muat Naik dalam mod awan) dan carian.
+- **Ensiklopedia Mini** — 40 topik ringkas dalam 8 kategori (Sains, Matematik, Sejarah, Geografi, Bahasa, Teknologi, Kesihatan, Alam Sekitar) dengan carian, tapisan kategori dan pembaca artikel. Kandungan asal dalam Bahasa Melayu untuk bacaan pantas dan ulang kaji.
 - **3 buku interaktif beranimasi:**
   - **Matematik** — *Pecahan: Tambah & Tolak* (bar pecahan, contoh pengiraan langkah demi langkah, kuiz).
   - **Sains** — *Kitaran Air* (diagram animasi 5 proses + fakta).
   - **Sains (Buku Tambahan)** — *Sistem Suria: Jelajah Planet* (animasi orbit, fakta planet, kuiz).
 - **Pembaca PDF beranimasi** — fail PDF dirender halaman demi halaman dengan peralihan yang licin, menggunakan [PDF.js](https://mozilla.github.io/pdf.js/) yang disertakan secara tempatan (tiada CDN).
 - **Muat naik buku (guru)** — seret & lepas fail PDF, isi tajuk/subjek/tingkatan/kategori, kemudian buku muncul dalam perpustakaan. Mod demo menyimpan pada peranti (IndexedDB); mod awan menyimpan dalam Supabase Storage.
-- **Log masuk & peranan (Fasa 1)** — perpustakaan dikunci sehingga pengguna log masuk; peranan `guru`/`pelajar` ditentukan oleh kod jemputan sekali guna; hanya guru boleh muat naik/padam buku; PDF disimpan dalam bucket peribadi dan dibaca melalui signed URL sementara. Sesi tidak kekal selepas pelayar ditutup dan tamat automatik selepas 30 minit tidak aktif.
+- **Log masuk & peranan (Fasa 1)** — perpustakaan dan ensiklopedia dikunci sehingga pengguna log masuk; peranan `guru`/`pelajar` ditentukan oleh kod jemputan sekali guna; hanya guru boleh muat naik/padam buku; PDF disimpan dalam bucket peribadi dan dibaca melalui signed URL sementara. Sesi tidak kekal selepas pelayar ditutup dan tamat automatik selepas 30 minit tidak aktif.
 - **Reka bentuk responsif** — sesuai untuk tablet, PC dan laptop; tema cerah/gelap; saiz teks boleh dibesarkan; mod skrin penuh.
 - **PWA** — boleh dipasang sebagai aplikasi dan dibaca di luar talian selepas lawatan pertama (service worker).
 - **Pautan dalaman** — contoh: `?buku=math-fractions&halaman=2` membuka buku terus pada halaman tertentu.
@@ -151,12 +156,16 @@ Fasa 1 yang sudah disediakan dalam kod:
 
 ```text
 HIGHTECH_EDUCATION/
-├── index.html               Halaman utama (landing, perpustakaan, borang muat naik, pembaca)
+├── index.html               Halaman utama (landing, perpustakaan, ensiklopedia, borang muat naik, pembaca)
 ├── styles.css               Gaya penuh + animasi CSS
 ├── app.js                   Logik perpustakaan, carian, muat naik, log masuk/akaun, kunci akses, tema, PWA
 ├── cloud.js                 Operasi Supabase (profil, buku, Storage, signed URL)
 ├── supabase-config.js       Project URL + anon/publishable key (kosong = mod demo)
 ├── books.js                 Kandungan buku demo + fungsi interaksi
+├── encyclopedia/
+│   ├── index.js             Gabungan topik + susunan kategori
+│   ├── helpers.js           Templat artikel + warna kategori
+│   └── sains.js, matematik.js, sejarah.js, geografi.js, bahasa.js, teknologi.js, kesihatan.js, alam-sekitar.js
 ├── reader.js                Pembaca buku interaktif & kawalan pembaca
 ├── pdf-reader.js            Pembaca PDF (PDF.js)
 ├── serve.mjs                Pelayan statik untuk pratonton tempatan
@@ -235,6 +244,31 @@ Cara paling mudah untuk percubaan: muat naik PDF melalui borang dalam bahagian *
 
 ---
 
+## Ensiklopedia Mini
+
+**Ensiklopedia Mini Edisi 1** mengandungi **40 topik** dalam 8 kategori. Setiap topik mempunyai:
+
+- ringkasan 1–2 perenggan dalam Bahasa Melayu;
+- 3 kad **Fakta Pantas**;
+- nota tambahan (jika berkaitan), contohnya pautan kepada buku interaktif di Perpustakaan;
+- carian dan tapisan kategori di halaman;
+- pembaca yang sama seperti buku (saiz teks, tema cerah/gelap, skrin penuh).
+
+**Mod akses:** Dalam mod demo, ensiklopedia terbuka kepada semua. Apabila mod awan aktif, ensiklopedia turut memerlukan log masuk pelajar atau guru.
+
+**Pautan dalaman:** Contohnya `?buku=ens-sistem-suria` membuka artikel Sistem Suria terus dalam pembaca.
+
+> Semua ringkasan ditulis khas untuk projek ini (bukan salinan Wikipedia). Rujuk buku teks dan sumber rasmi untuk butiran lanjut.
+
+### Menambah topik ensiklopedia
+
+1. Edit fail kategori yang sesuai dalam `encyclopedia/` (contoh `sains.js`).
+2. Tambah satu panggilan `makeArticle({ ... })` dengan `id` unik berawalan `ens-`, `title`, `category`, `icon`, `keywords`, `body`, `facts` dan `callout` pilihan.
+3. Jika anda mencipta fail kategori baharu, tambahkannya dalam `encyclopedia/index.js` dan dalam senarai `CORE_ASSETS` di `sw.js`.
+4. Naikkan versi `CACHE_NAME` dalam `sw.js` jika ingin memaksa cache baharu.
+
+---
+
 ## PWA & luar talian
 
 - `manifest.webmanifest` menyediakan nama, ikon dan warna.
@@ -253,7 +287,8 @@ Cara paling mudah untuk percubaan: muat naik PDF melalui borang dalam bahagian *
 - Fasa 1 (log masuk, kod jemputan, RLS, bucket peribadi, sesi selamat) sudah ada dalam kod tetapi **belum aktif** sehingga `supabase-config.js` diisi dan `schema.sql` dijalankan.
 - Belum ada UI admin untuk mencipta/mengurus kod jemputan (guna SQL Editor).
 - Belum ada aliran "lupa kata laluan" atau pengurusan peranti/sesi melalui UI.
-- Buku demo interaktif ialah aset statik; kawalan log masuk untuk buku demo adalah di peringkat UI. Buku sekolah sebenar (dimuat naik guru) dilindungi oleh bucket peribadi + signed URL.
+- Buku demo interaktif dan Ensiklopedia Mini ialah aset statik; kawalan log masuk untuk kandungan ini adalah di peringkat UI. Buku sekolah sebenar (dimuat naik guru) dilindungi oleh bucket peribadi + signed URL.
+- Ensiklopedia Mini Edisi 1 mempunyai 40 topik ringkas; ia bukan ensiklopedia penuh. Topik baharu boleh ditambah.
 - Buku demo bukan buku teks berhak cipta; ia kandungan contoh yang dibina khas.
 - Pautan dalaman dan muat naik bergantung pada pelayar moden (Chrome/Edge/Firefox/Safari terkini).
 
@@ -275,6 +310,7 @@ Cara paling mudah untuk percubaan: muat naik PDF melalui borang dalam bahagian *
 
 - [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0) — salinan lesen di `assets/vendor/pdfjs/LICENSE`.
 - [Supabase JS](https://supabase.com/docs/reference/javascript) (MIT) — salinan lesen di `assets/vendor/supabase/LICENSE`.
+- Ringkasan **Ensiklopedia Mini**: ditulis khas untuk projek ini (kandungan asal, bukan salinan ensiklopedia berhak cipta).
 - Ikon & ilustrasi: dibina sendiri menggunakan CSS, SVG dan Pillow.
 - Dibina sebagai prototaip percubaan untuk **HIGHTECH EDUCATION**.
 
